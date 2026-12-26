@@ -1,0 +1,8 @@
+# Secrets and personal data: never commit these
+.env
+my_answers.json
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
