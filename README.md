@@ -24,10 +24,10 @@ pip install -r requirements.txt
 
 If `python` isn't found on Mac or Linux, use `python3` for the `venv` line.
 
-**2. Add an API key**
+**2. Add a free Gemini API key**
 
-Create a key at <https://platform.claude.com/keys/api-keys>. The API is paid for separately
-from a claude.ai subscription, so the account needs credit.
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey). You don't need to add
+a payment method for the free tier. Google's terms require you to be 18 or older.
 
 ```bash
 cp .env.example .env             # on Windows: copy .env.example .env
@@ -45,10 +45,12 @@ python chat.py
 Type `answers` to see what MyCA has noted, or `quit` to stop. It remembers your answers next
 time. To start fresh, delete `my_answers.json`.
 
-Please don't type real PAN, Aadhaar or bank details. What you type is sent to the model.
+**Use made-up details.** On the free tier, Google may use and read what you type. See
+[data and privacy](docs/architecture/data-and-privacy.md).
 
-**Cost:** every message uses paid tokens. To spend less while experimenting, turn on the
-`MYCA_MODEL` line in `.env`.
+**Limits:** the free tier allows a limited number of requests a day, and each message uses one
+or more. See yours in [AI Studio](https://aistudio.google.com/rate-limit). To try a more
+capable model, turn on the `MYCA_MODEL` line in `.env`.
 
 ## How it works
 

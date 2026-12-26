@@ -14,12 +14,12 @@ when to use a tool, and our code does the actual work.
 import os
 from datetime import date
 
-import anthropic
 from dotenv import load_dotenv
+from google import genai
 
 from answers import FIELDS, format_answers, load_answers, save_answer
 
-DEFAULT_MODEL = "claude-opus-5-6"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 # The system prompt tells the model who it is and how to behave.
 SYSTEM_PROMPT = """You are MyCA, a friendly assistant for individuals and small \
@@ -59,13 +59,14 @@ Answers already noted from an earlier chat:
 # This describes our Python function to the model. The model never runs code
 # itself. It only sends us the name of the tool and the inputs it wants to use.
 SAVE_ANSWER_TOOL = {
+    "type": "function",
     "name": "save_answer",
     "description": (
         "Write down one fact the user told you. Saving a field again replaces the "
         "old value, so include everything that is still true. Fields:\n"
         + "\n".join(f"- {name}: {meaning}" for name, meaning in FIELDS.items())
     ),
-    "input_schema": {
+    "parameters": {
         "type": "object",
         "properties": {
             "field": {"type": "string", "enum": list(FIELDS)},
@@ -85,17 +86,22 @@ class IncompleteReply(Exception):
 
 def run_tool(tool_call, answers):
     """Run the tool the model asked for and build the result we send back."""
-    result = {"type": "tool_result", "tool_use_id": tool_call.id}
+    result = {"type": "function_result", "name": tool_call.name, "call_id": tool_call.id}
     try:
         if tool_call.name != "save_answer":
             raise ValueError(f"There is no tool called {tool_call.name}.")
-        save_answer(answers, tool_call.input.get("field"), tool_call.input.get("value"))
-        result["content"] = "Saved."
+        save_answer(answers, tool_call.arguments.get("field"), tool_call.arguments.get("value"))
+        result["result"] = "Saved."
     except ValueError as error:
         # Tell the model what went wrong, so that it can try again.
-        result["content"] = str(error)
+        result["result"] = str(error)
         result["is_error"] = True
     return result
+
+
+def user_message(text):
+    """Put the user's text into the shape that the Gemini API expects."""
+    return {"type": "user_input", "content": [{"type": "text", "text": text}]}
 
 
 def get_reply(client, model, system_prompt, messages, answers):
@@ -107,61 +113,75 @@ def get_reply(client, model, system_prompt, messages, answers):
     reply_parts = []
 
     while True:
-        response = client.messages.create(
+        response = client.interactions.create(
             model=model,
-            max_tokens=16000,
-            system=system_prompt,
+            system_instruction=system_prompt,
             tools=[SAVE_ANSWER_TOOL],
-            messages=messages,
-            output_config={"effort": "low"},  # a simple chat needs little thinking
-            cache_control={"type": "ephemeral"},  # makes resending old messages cheaper
+            input=messages,
+            store=False,  # we keep the conversation ourselves, so Google need not store it
         )
 
-        if response.stop_reason not in ("end_turn", "tool_use"):
-            raise IncompleteReply(response.stop_reason)
+        # "completed" is a normal reply. "requires_action" means it wants a tool.
+        if response.status not in ("completed", "requires_action"):
+            raise IncompleteReply(response.status)
 
-        messages.append({"role": "assistant", "content": response.content})
-        reply_parts += [block.text for block in response.content if block.type == "text"]
-
-        if response.stop_reason == "end_turn":
-            return "\n".join(reply_parts)
+        # A response is a list of steps: private thinking, text, or tool calls.
+        # All of them must go back unchanged, or the model loses its place.
+        messages.extend(step.model_dump() for step in response.steps)
+        if response.output_text:
+            reply_parts.append(response.output_text)
 
         # The model may ask for several tools at once. All results go back together.
-        results = [run_tool(block, answers) for block in response.content if block.type == "tool_use"]
-        messages.append({"role": "user", "content": results})
+        tool_calls = [step for step in response.steps if step.type == "function_call"]
+        if not tool_calls:
+            if not reply_parts:
+                raise IncompleteReply("empty reply")
+            return "\n".join(reply_parts)
+        messages.extend(run_tool(tool_call, answers) for tool_call in tool_calls)
+
+
+def explain_error(error):
+    """Turn an error into a sentence that helps the user fix it."""
+    if isinstance(error, IncompleteReply):
+        return f"The model did not finish its reply ({error}). Try saying it another way."
+    if error.status_code is None:
+        return "Could not reach the model. Check your internet connection."
+    if error.status_code == 429:
+        return (
+            "You reached a Gemini usage limit. Wait a minute and try again. If it keeps "
+            "happening, today's free limit may be used up. See https://aistudio.google.com/rate-limit"
+        )
+    if error.status_code >= 500:
+        return "Gemini is busy or has a problem right now. Wait a minute and try again."
+    return f"Gemini refused the request. Check the key and model name in your .env file. Details: {error}"
 
 
 def send(client, model, system_prompt, messages, answers, text):
     """Send one user message and print the reply, or a clear error."""
     length_before = len(messages)
-    messages.append({"role": "user", "content": text})
+    messages.append(user_message(text))
     try:
-        print(f"\nMyCA: {get_reply(client, model, system_prompt, messages, answers)}\n")
-        return
-    except anthropic.AuthenticationError:
-        problem = "Your API key was not accepted. Check the key in your .env file."
-    except anthropic.RateLimitError:
-        problem = "Too many requests, or a usage limit was reached. Wait a minute and try again."
-    except anthropic.APIStatusError as error:
-        problem = f"The model service returned an error: {error.message}"
-    except anthropic.APIConnectionError:
-        problem = "Could not reach the model. Check your internet connection."
-    except IncompleteReply as error:
-        problem = f"The model did not finish its reply ({error}). Try saying it another way."
-
-    # Forget the failed message, so that the conversation is still valid.
-    del messages[length_before:]
-    print(f"\n[{problem}]\n")
+        reply = get_reply(client, model, system_prompt, messages, answers)
+    except Exception as error:
+        # The Gemini library has no public class for these errors, but they all
+        # have a status_code. Anything else is a bug in our code, so let it show.
+        if not isinstance(error, IncompleteReply) and not hasattr(error, "status_code"):
+            raise
+        # Forget the failed message, so that the conversation is still valid.
+        del messages[length_before:]
+        print(f"\n[{explain_error(error)}]\n")
+    else:
+        print(f"\nMyCA: {reply}\n")
 
 
 def main():
     load_dotenv()  # reads the .env file, if there is one
     model = os.environ.get("MYCA_MODEL", DEFAULT_MODEL)
-    client = anthropic.Anthropic()
-    if not (client.api_key or client.auth_token or client.credentials):
+    if not os.environ.get("GEMINI_API_KEY"):
         print("No API key found. Follow the setup steps in README.md, then run this again.")
         return
 
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     answers = load_answers()
     system_prompt = SYSTEM_PROMPT.format(
         today=date.today().strftime("%d %B %Y"), answers=format_answers(answers)
@@ -170,6 +190,7 @@ def main():
 
     print("MyCA (step 1: getting to know you)")
     print("Type 'answers' to see what I have noted, or 'quit' to stop.")
+    print("Practice with made-up details: on Gemini's free tier, Google may read what you type.")
 
     # The user must speak first in the API, so we say hello on their behalf.
     send(client, model, system_prompt, messages, answers, "Hello")

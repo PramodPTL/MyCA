@@ -9,6 +9,7 @@
 - [x] `save_answer` tool, with checks on what the model sends
 - [x] Answers kept between runs
 - [x] Tests with a fake model
+- [x] Runs on the free tier of the Gemini API
 - [ ] Try it with a real API key and improve the prompt
 
 ## Not included

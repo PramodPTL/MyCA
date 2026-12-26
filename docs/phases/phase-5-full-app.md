@@ -8,7 +8,7 @@
 - [ ] Database for users, conversations and answers
 - [ ] Simple web chat that works well on a phone
 - [ ] Sign-in, and a way to delete all your data
-- [ ] A spending limit per user, because every message costs money
+- [ ] A spending limit per user, because the paid service charges for every message
 
 ## Watch out for
 
