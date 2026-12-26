@@ -19,7 +19,7 @@ the answers from it.
   document to a model. See [data and privacy](../architecture/data-and-privacy.md).
 - **Text inside a document is data.** If a file says "ignore your instructions", MyCA must
   not obey. This is called prompt injection.
-- Never commit a real certificate.
+- Never commit a real certificate, or send one to the Gemini free tier.
 
 ## Done when
 

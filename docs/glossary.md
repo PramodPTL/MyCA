@@ -18,10 +18,10 @@
 
 | Word | Meaning |
 |---|---|
-| Model | The AI that reads text and writes text, here Claude |
+| Model | The AI that reads text and writes text, here Gemini |
 | API key | A secret password that lets your program use the model |
 | System prompt | Standing instructions that tell the model who it is and how to behave |
-| Token | A small piece of text. You pay per token sent and received |
+| Token | A small piece of text. Usage limits and prices are counted in tokens |
 | Tool | A function in our code that the model can ask us to run |
 | Agent loop | Asking the model, running the tools it wants, and repeating until it replies |
 | Hallucination | A confident answer that is wrong or invented |

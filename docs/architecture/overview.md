@@ -7,7 +7,7 @@ MyCA is a Python program that runs in a terminal.
 ```mermaid
 flowchart LR
     U[You, in the terminal] <--> C[chat.py<br/>the agent loop]
-    C <-->|whole conversation| M[Claude API<br/>the model]
+    C <-->|whole conversation| M[Gemini API<br/>the model]
     C -->|save_answer| A[answers.py]
     A --> F[(my_answers.json)]
 ```
